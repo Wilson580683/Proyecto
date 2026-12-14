@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 150" width="1000" height="150" role="img" aria-label="Cintillo institucional de la UPT Valencia">
+  <rect width="1000" height="150" fill="#ffffff" />
+
+  <rect x="22" y="20" width="106" height="106" rx="10" fill="#f6f4ef" stroke="#b84a43" stroke-width="2.5" stroke-dasharray="7 5" />
+  <text x="75" y="70" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#b84a43">LOGO</text>
+  <text x="75" y="90" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#9c8f86">Gobierno</text>
+
+  <rect x="872" y="20" width="106" height="106" rx="10" fill="#f6f4ef" stroke="#4a80c4" stroke-width="2.5" stroke-dasharray="7 5" />
+  <text x="925" y="70" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#4a80c4">LOGO</text>
+  <text x="925" y="90" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#8a9bb0">UPT</text>
+
+  <text x="500" y="38" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" letter-spacing="1.5" fill="#33475b">REPÚBLICA BOLIVARIANA DE VENEZUELA</text>
+  <text x="500" y="59" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" letter-spacing="1" fill="#33475b">MINISTERIO DEL PODER POPULAR PARA LA EDUCACIÓN UNIVERSITARIA</text>
+  <text x="500" y="86" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#22303f">UNIVERSIDAD POLITÉCNICA TERRITORIAL DE VALENCIA</text>
+  <text x="500" y="109" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="2" fill="#705697">DEPARTAMENTO DE ALMACÉN</text>
+
+  <rect x="0" y="140" width="333" height="8" fill="#f5c400" />
+  <rect x="333" y="140" width="334" height="8" fill="#1c3f94" />
+  <rect x="667" y="140" width="333" height="8" fill="#cf1b1b" />
+</svg>

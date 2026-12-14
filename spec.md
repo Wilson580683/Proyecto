@@ -1,0 +1,697 @@
+# Especificación Técnica: Sistema de Gestión de Inventario de Materiales (UPT Valencia)
+
+**Institución:** Universidad Politécnica Territorial de Valencia (UPT Valencia)
+**Departamento:** Departamento de Almacén
+**Elaborado por:** Departamento de Sistemas UPT Valencia
+**Stack Tecnológico:** React + Tailwind CSS (Single Page Application, Client-Side / LocalStorage + Import/Export XLSX & PDF)
+
+---
+
+## 1. Visión General y Arquitectura
+
+El sistema reemplazará la actual hoja de cálculo de Excel por una aplicación web moderna, rápida y libre de errores de fórmulas accidentales, manteniendo exactamente la misma lógica operativa, estructura de datos y formatos de reportes institucionales.
+
+* **Arquitectura sin Backend (Local-First):** Toda la data (catálogo de materiales, movimientos de entrada, salidas y catálogo de departamentos) residirá en el estado de React sincronizado automáticamente con `localStorage` del navegador.
+* **Carga Inicial Preconfigurada:** El sistema arrancará precargado con el catálogo maestro de **480 artículos** clasificados en sus **11 áreas/categorías** originales (*Papelería, Plomería Galvanizado, Plomería Plástico, Herrería, Transporte, Jardinería, Ferretería, Limpieza, Varios, Electricidad y Refrigeración*).
+* **Portabilidad de Datos (Respaldo):** Para evitar pérdida de datos al limpiar el navegador o cambiar de PC, el sistema incluirá botones de **"Exportar Respaldo (.xlsx / .json)"** e **"Importar Datos"**.
+* **Acceso Directo:** Sin pantalla de login ni gestión de roles/usuarios. Al abrir la app se muestra el Panel Principal.
+
+---
+
+## 2. Estructura de Navegación (Vistas)
+
+Siguiendo el diseño original del menú principal:
+
+1. **Vista Inicio (Menú Principal):**
+   * Encabezado institucional: *Departamento de Almacén - UPT Valencia*.
+   * Accesos rápidos mediante tarjetas/botones hacia:
+     * **Gestión Operativa** (Nuevo Registro, Entrada, Salida y Tablas Maestras).
+     * **Reporte de Entrada**.
+     * **Reporte de Salida**.
+     * **Reporte de Stock**.
+2. **Vista Operativa (Panel de Control de Inventario):**
+   * Reúne en una sola pantalla (o pestañas rápidas de acceso inmediato) los 3 formularios de captura en la parte superior y las 3 tablas en tiempo real en la parte inferior, con botón de retorno rápido al **Menú**.
+3. **Vistas de Reportes Institucionales (3 vistas independientes):**
+   * Incluyen el cintillo oficial (*Gobierno Bolivariano de Venezuela / MPPEU / UPT Valencia*), filtros dinámicos, tabla de resultados y pie de firma (*Jefe Dpto. Almacén*).
+
+---
+
+## 3. Modelo de Datos (Esquema JSON / LocalStorage)
+
+### 3.1. Catálogo de Departamentos Solicitantes (`departments`)
+*Nota: Se cargará mediante un archivo de configuración estático (`departments.js`) que mapeará el código del departamento solicitante* $\rightarrow$ *nombre completo para el módulo de Salidas.*
+
+```json
+{
+  "code": "DEP-01",
+  "name": "DEPARTAMENTO DE SISTEMAS"
+}
+```
+
+### 3.2. Maestro de Materiales (`materials`)
+
+```json
+{
+  "id": "uuid-unico",
+  "code": "HO002",              // Código único del artículo
+  "description": "HOJA TIPO OFICIO",
+  "category": "PAPELERIA",      // Área/Categoría a la que pertenece
+  "createdAt": "2026-12-13"
+}
+```
+
+> **Nota sobre Stock Calculado:** El `stock` no se edita manualmente; se calcula dinámicamente en tiempo real:
+>
+> $$\text{Stock Actual} = \sum \text{Entradas del Artículo} - \sum \text{Salidas del Artículo}$$
+
+### 3.3. Registro de Entradas (`entries`)
+
+```json
+{
+  "id": "ent-1702512000",
+  "invoiceNumber": "FAC-0045", // Factura Nº
+  "materialCode": "HO002",     // Vinculado al catálogo
+  "description": "HOJA TIPO OFICIO", // Autocompletado desde el código
+  "date": "2026-12-13",        // Fecha
+  "quantity": 50               // Cantidad (> 0)
+}
+```
+
+### 3.4. Registro de Salidas (`exits`)
+
+```json
+{
+  "id": "sal-1702515000",
+  "requestNumber": "SOL-012",  // Solicitud Nº
+  "materialCode": "HO002",     // Vinculado al catálogo
+  "description": "HOJA TIPO OFICIO", // Autocompletado desde el código
+  "date": "2026-12-13",        // Fecha
+  "quantity": 10,              // Cantidad (> 0 y <= Stock Actual)
+  "departmentCode": "DEP-01",  // Código ingresado por el usuario
+  "departmentName": "DEPARTAMENTO DE SISTEMAS", // Autocompletado automático
+  "withdrawnBy": "Juan Pérez"  // Campo: Retira
+}
+```
+
+---
+
+## 4. Especificación Funcional por Módulo
+
+### 4.1. Módulo: Nuevo Registro (Color identificativo: Rojo Terracota `#B84A43`)
+* **Campos del Formulario:**
+  * **Categoría / Área:** Selector obligatorio con las 11 áreas existentes (*Papelería, Plomería Galvanizado, Plomería Plástico, Herrería, Transporte, Jardinería, Ferretería, Limpieza, Varios, Electricidad, Refrigeración*).
+  * **Código:** Generado automáticamente por el sistema basándose en el prefijo de la descripción + el siguiente número correlativo global disponible (ej. `MAT1131`) para evitar cualquier duplicidad. Campo de solo lectura.
+  * **Descripción:** Campo de texto obligatorio (se formatea automáticamente a MAYÚSCULAS).
+* **Acciones:**
+  * `Limpiar`: Restaura el campo descripción y recalcula el siguiente código disponible.
+  * `Guardar Registro`: Valida que la descripción no esté vacía ni duplicada y agrega el ítem al maestro con Stock `0`.
+
+### 4.2. Módulo: Entrada de Material (Color identificativo: Morado `#705697`)
+* **Campos del Formulario:**
+  * **Factura Nº:** Texto/Número obligatorio.
+  * **Fecha:** Selector de fecha (por defecto la fecha actual).
+  * **Código:** Input con búsqueda inteligente / autocompletado (busca tanto por código como por palabras clave de la descripción). Al seleccionar un ítem, muestra inmediatamente su **Descripción**, **Área/Categoría** y **Stock Actual**.
+  * **Cantidad:** Número entero positivo ($\ge 1$).
+* **Acciones:**
+  * `Limpiar`: Vacía los campos del formulario.
+  * `Guardar Entrada`: Registra la entrada, suma automáticamente al stock del artículo y actualiza la tabla inferior de **Entradas**.
+
+### 4.3. Módulo: Salida de Material (Color identificativo: Azul `#4A80C4`)
+* **Campos del Formulario:**
+  * **Solicitud Nº:** Texto/Número obligatorio.
+  * **Código (Material):** Al ingresar/seleccionar el código, autocompleta la **Descripción** y muestra una etiqueta con el **Stock Disponible**.
+  * **Fecha:** Selector de fecha (por defecto hoy).
+  * **Cantidad:** Número entero positivo ($\ge 1$).
+  * **Departamento (Código):** El usuario introduce el **código del departamento solicitante** (o lo selecciona por código). El sistema resuelve y muestra automáticamente el nombre completo del departamento (bloqueado para escritura manual). Si el código no existe, muestra una alerta visual *"Código de departamento no válido"*.
+  * **Retira:** Nombre y apellido de la persona que retira el material.
+* **Reglas de Validación Críticas:**
+  * **Prevención de Stock Negativo:** Si `Cantidad > Stock Disponible`, el botón `Guardar Salida` se bloquea y se muestra una alerta roja: *"Stock insuficiente. Disponible: X unidades"*.
+  * **Validación de Departamento:** No permite guardar si el código de departamento no coincide con el catálogo oficial.
+
+### 4.4. Tablas en Tiempo Real (Parte inferior de la Vista Operativa)
+1. **Tabla Stock de Materiales:**
+   * Columnas: `CÓDIGO` | `DESCRIPCIÓN` | `ÁREA / CATEGORÍA` | `ENTRADA` | `SALIDA` | `STOCK`.
+   * Agrupación visual opcional por categoría (replicando los encabezados amarillos del Excel como `PAPELERIA`, `PLOMERIA GALVANIZADO`, etc.).
+   * Indicadores visuales de estado:
+     * **Verde ($\checkmark$):** Stock disponible ($> 0$).
+     * **Rojo ($\times$):** Stock agotado ($= 0$).
+   * Buscador rápido por código/descripción y filtro por Área/Categoría y estado (Todos / Con Stock / Agotados).
+2. **Tabla Entradas:**
+   * Columnas: `FACTURA Nº` | `CÓDIGO` | `DESCRIPCIÓN` | `FECHA` | `CANTIDAD`.
+   * Ordenada de la más reciente a la más antigua.
+3. **Tabla Salidas:**
+   * Columnas: `SOLICITUD Nº` | `CÓDIGO` | `DESCRIPCIÓN` | `FECHA` | `CANTIDAD` | `DEPARTAMENTO` | `RETIRA`.
+
+---
+
+## 5. Reportes Institucionales e Impresión
+
+Cada reporte contará con una vista previa limpia que replica el formato oficial de la institución:
+* **Encabezado:** Logo institucional (Gobierno Bolivariano / MPPEU / UPT Valencia) + Título *"Departamento de Almacén"* + Nombre del Reporte.
+* **Pie de página (en impresión/PDF):** Línea de firma centrada para **"Jefe Dpto. Almacén"**.
+
+### Detalle de los 3 Reportes:
+1. **Reporte de Stock de Materiales:**
+   * Filtros: Área/Categoría, búsqueda por código/descripción, ocultar artículos con stock 0 (checkbox).
+   * Columnas: `CÓDIGO` | `DESCRIPCIÓN` | `ÁREA` | `STOCK`.
+2. **Reporte de Entrada de Materiales:**
+   * Filtros: Rango de fechas (Desde / Hasta) o fecha única, filtro por código/área.
+   * Columnas: `FACTURA Nº` | `CÓDIGO` | `DESCRIPCIÓN` | `FECHA` | `CANTIDAD`.
+   * Fila final: **Total General** (suma de cantidades filtradas).
+3. **Reporte de Salida de Materiales:**
+   * Filtros: **Departamento** (selector con opción "Todos" o departamento específico), Rango de fechas, Código de material.
+   * Columnas: `SOLICITUD Nº` | `CÓDIGO` | `DESCRIPCIÓN` | `FECHA` | `CANTIDAD` | `DEPARTAMENTO` | `RETIRA`.
+   * Fila final: **Total General** (suma de cantidades filtradas).
+
+### Formatos de Exportación (Doble Propuesta):
+* **Propuesta A — Impresión Directa / Guardar como PDF (`window.print` + `@media print`):**
+  * Mediante reglas CSS `@media print` de Tailwind (`print:hidden` en botones y menús), al pulsar **"Imprimir / PDF"** se genera un documento tamaño Carta limpio, con el cintillo institucional intacto, tabla paginada y firma al pie.
+* **Propuesta B — Exportación a Excel (`.xlsx` mediante librería `SheetJS / xlsx`):**
+  * Botón **"Exportar a Excel"** en cada reporte que descarga un archivo `.xlsx` estructurado con las columnas filtradas y los totales calculados.
+
+---
+
+## 6. Anexo: Catálogo Base de Materiales y sus Departamentos/Áreas Asignadas
+
+A continuación se presenta la estructura normalizada de los ítems suministrados, anexando a cada código su departamento/área correspondiente según su bloque de inventario.
+
+> **Auditoría de Integridad de Códigos (Hallazgos corregidos en la normalización):**
+> * Se detectaron 3 códigos repetidos en el Excel original: `CONEC334` (aparece dos veces), `TAPA1051` (aparece dos veces) y `ESCOBI834`/`PALA834` y `MOPA839`/`BIDONES839`/`PULI839` con el mismo sufijo numérico. Para la carga inicial en React se les asignará un sufijo diferenciador (ej. `CONEC334-A`, `CONEC334-B`, `TAPA1051-A`, `TAPA1051-B`) para garantizar claves únicas.
+> * El ítem `POCETAS` (en *Inv. Varios*) no tenía número; se normaliza como `POCETAS907`.
+> * El ítem `BALAST1084` tenía descripción `+`; se mantiene como `BALAST1084` (`BALASTRO (SIN ESPECIFICAR)`) para su posterior edición.
+
+### Bloque 1: `PAPELERIA` (123 ítems)
+* `HO002` — HOJA TIPO OFICIO — **[PAPELERIA]**
+* `HC001` — HOJA TIPO CARTA — **[PAPELERIA]**
+* `CC002` — CARTULINA CARTA BLANCA — **[PAPELERIA]**
+* `HEX03` — HOJA EXTRA OFICIO — **[PAPELERIA]**
+* `HDC04` — HOJA DOBLE CARTA — **[PAPELERIA]**
+* `CAR005` — CARPETA MANILA OFICIO — **[PAPELERIA]**
+* `CAR006` — CARPETA MANILA CARTA — **[PAPELERIA]**
+* `CAR007` — CARPETA MARRON CARTA — **[PAPELERIA]**
+* `CAR008` — CARPETA MARRON OFICIO — **[PAPELERIA]**
+* `CAR009` — CARPETA VINIL 3 A .BLANCA — **[PAPELERIA]**
+* `CAR010` — CARPETA COLGA.VERDE .OF — **[PAPELERIA]**
+* `CARP011` — CARPETA MAIKA CARTA — **[PAPELERIA]**
+* `CARP012` — CARPETAS MAIKA OFICIO — **[PAPELERIA]**
+* `RES013` — RESALTADOR AMARILLO — **[PAPELERIA]**
+* `RES014` — RESALTADOR VERDE — **[PAPELERIA]**
+* `MAR015` — MARCADOR P.NEGRO — **[PAPELERIA]**
+* `MAR016` — MARCADOR P.ROJO — **[PAPELERIA]**
+* `MAR017` — MARCADO P. AZUL — **[PAPELERIA]**
+* `LAP018` — LAPIZ DE GRAFITO — **[PAPELERIA]**
+* `COR019` — CORRECTOR TIPO LAPIZ — **[PAPELERIA]**
+* `MAR020` — MARCADOR ACRIL. NEGRO — **[PAPELERIA]**
+* `MAR021` — MARCADOR ACRIL. AZUL — **[PAPELERIA]**
+* `MAR022` — MARCADOR ACRIL.ROJO — **[PAPELERIA]**
+* `RES023` — RESALTADOR AZUL — **[PAPELERIA]**
+* `TINT024` — TINTA PARA ALMO LIQUIDA — **[PAPELERIA]**
+* `CLIP025` — CLIP 001 — **[PAPELERIA]**
+* `SACAG026` — SACA GRAPA — **[PAPELERIA]**
+* `ALM027` — ALMOADILLA DACTILAR — **[PAPELERIA]**
+* `LAMP028` — LAMINA PARA PLASTICAR TRA — **[PAPELERIA]**
+* `BOLI029` — BOLIGRAFOS NEGROS — **[PAPELERIA]**
+* `BOLI030` — BOLIGRAFOS AZUL — **[PAPELERIA]**
+* `BOLI031` — BOLIGRAFOS ROJOS — **[PAPELERIA]**
+* `LAP032` — LAPIZ BICOLOR — **[PAPELERIA]**
+* `BORR033` — BORRADOR PARA TINTA Y .M — **[PAPELERIA]**
+* `ROLL034` — ROLLOS PARA SUMADORA 57M — **[PAPELERIA]**
+* `BOTE035` — BOTELLONES DE AGUA — **[PAPELERIA]**
+* `ESCU036` — ESCUADRA DE MADERA G — **[PAPELERIA]**
+* `REGL037` — REGLAS DE ALUMINIO 60CM — **[PAPELERIA]**
+* `REGL038` — REGLAS DE ALUMINIO 40CM — **[PAPELERIA]**
+* `REGL039` — REGLAS PLASTICAS 30CM — **[PAPELERIA]**
+* `SOBRE040` — SOBRE TIPO CARTA BLANCO — **[PAPELERIA]**
+* `PGA0041` — PEGA DE BARRA — **[PAPELERIA]**
+* `TJRA0042` — TIJERAS — **[PAPELERIA]**
+* `RES0043` — RESALTADOR VERDE — **[PAPELERIA]**
+* `LIGA0044` — LIGAS PARA AMARRAR BILLT — **[PAPELERIA]**
+* `ARCH0045` — ARCHIVADOR CAJAS PLASTIC — **[PAPELERIA]**
+* `ANILL046` — ANILLOS PARA ENC. 1/2 — **[PAPELERIA]**
+* `ANILL0047` — ANILLOS PARA ENC. 9/16 — **[PAPELERIA]**
+* `ANILL048` — ANILLOS PARA ENC,3/4 — **[PAPELERIA]**
+* `ANILL049` — ANILL PARA ENC,7MM — **[PAPELERIA]**
+* `ANILL050` — ANILLOS PARA ENC,DE 1PULG — **[PAPELERIA]**
+* `CART051` — CARTUL. CARTA.FIG AMARILL — **[PAPELERIA]**
+* `CART052` — CARTULINA CARTA MOZTAZA — **[PAPELERIA]**
+* `CART053` — CARTULINA CARTA BLANCA — **[PAPELERIA]**
+* `CART054` — CARTULINA OFICIO AZUL — **[PAPELERIA]**
+* `CART055` — CARTULINA CARTA AZUL — **[PAPELERIA]**
+* `CART056` — CARTULINA OFICIO AMARILL — **[PAPELERIA]**
+* `CART057` — CARTULINA CARTA AMARILL — **[PAPELERIA]**
+* `CART058` — CARTULINA OFICIO VERDE. — **[PAPELERIA]**
+* `CART059` — CARTULINA CARTA VERDE — **[PAPELERIA]**
+* `CART060` — CARTULINA CARTA ROSADA — **[PAPELERIA]**
+* `CART061` — CARTULINA OFICIO BLANCA — **[PAPELERIA]**
+* `CART062` — CART,BLANCA TRANSP — **[PAPELERIA]**
+* `CALC063` — CALCULADORA CASIO GRAN, — **[PAPELERIA]**
+* `VASOS064` — VASOS CONICOS — **[PAPELERIA]**
+* `DISP0065` — DISPENSADOR DE CINT MAIK — **[PAPELERIA]**
+* `DISP0066` — DISPENSADOR DE CINT,FOSK — **[PAPELERIA]**
+* `DISP0067` — DISPENSADOR DE CINT,OFFI — **[PAPELERIA]**
+* `ENGR0068` — ENGRAPADORA ALICATE MET — **[PAPELERIA]**
+* `PERF0069` — PERFORADOR 3 HUECOS — **[PAPELERIA]**
+* `PIST0070` — PISTOLA DE SILICON — **[PAPELERIA]**
+* `CARP0071` — CARPETA PLASTICA OSLO NEG — **[PAPELERIA]**
+* `ROLLO F072` — ROLLOS PARA FAX OFFCE — **[PAPELERIA]**
+* `BLOC0073` — BLOCK DE CALCULO 36 H — **[PAPELERIA]**
+* `CUAD0074` — CUADERNO GRANDE 1 RAYA — **[PAPELERIA]**
+* `HOJA0075` — HOJAS DE ETIQUETAS AUTOA — **[PAPELERIA]**
+* `PAPEL0076` — PAPEL CARBON OFICIO KORES — **[PAPELERIA]**
+* `PAPEL0077` — PAPEL CARBON CAR, NORMA — **[PAPELERIA]**
+* `SELLO078` — SELLO FECHADOR — **[PAPELERIA]**
+* `BLOC0079` — LIBRO DE ACTAS — **[PAPELERIA]**
+* `CUAD080` — CUADERNO PEQUEÑO 1 RAYA — **[PAPELERIA]**
+* `TIRRO081` — TIRRO DE 1PULGADA — **[PAPELERIA]**
+* `TINTA082` — TINTA ALMOHA,LIQUIDA — **[PAPELERIA]**
+* `TINTA083` — TINTA PARA ALMOHA.ROLON — **[PAPELERIA]**
+* `CUEN084` — CUENTA FACIL — **[PAPELERIA]**
+* `ROLLOS85` — ROLLOS PARA FAX — **[PAPELERIA]**
+* `BOBINA086` — BOBINA DE PAPEL KRAFT — **[PAPELERIA]**
+* `GRAPA087` — GRAPAS STAN, 23/14RAPID — **[PAPELERIA]**
+* `GRAPA088` — GRAPAS 23/15 PRINTA — **[PAPELERIA]**
+* `GRAPA089` — GRAPAS 23/10 OFITECH — **[PAPELERIA]**
+* `GRAPA090` — GRAPAS9/20 RAPID — **[PAPELERIA]**
+* `GRAPA091` — GRAPAS 9/17 RAPID — **[PAPELERIA]**
+* `GRAPA092` — GRAPAS 9/8 RAPID — **[PAPELERIA]**
+* `GRAPA093` — GRAPAS LISAS 26/6 OFIMAK — **[PAPELERIA]**
+* `GRAPA094` — GRAPAS LISAS 26/6 PRINTA — **[PAPELERIA]**
+* `GRAPA095` — G. ONDULADA FANAGRA 200 — **[PAPELERIA]**
+* `GRAPA096` — GRAPAS CORRUGADAS OSLO — **[PAPELERIA]**
+* `GRAPA097` — GRAPAS LISAS26/6 RAPID — **[PAPELERIA]**
+* `GRAPA098` — GRAPAS 23/13 OFITECH — **[PAPELERIA]**
+* `GRAPA099` — GRAPAS 23/8 OFITECH — **[PAPELERIA]**
+* `GRAPA100` — G, CORRUGADAS 1/4 RAPID — **[PAPELERIA]**
+* `GRAPA101` — GRAPAS 23/17 WINGO — **[PAPELERIA]**
+* `GRAPA102` — GRAPAS # 10 RAPID — **[PAPELERIA]**
+* `SOBRE103` — SOBRE MANILA OFICIO — **[PAPELERIA]**
+* `SOBRE104` — SOBRE MANILA EXTRA OFIC — **[PAPELERIA]**
+* `GANCH 105` — GANCHOS #22 OSLO — **[PAPELERIA]**
+* `CARPE106` — CARPETAS COLGANTES CARTA — **[PAPELERIA]**
+* `CARPE107` — CARPETAS COLGANTES OFI — **[PAPELERIA]**
+* `VASOS108` — VASOS PARA LAPICERO — **[PAPELERIA]**
+* `CHINCH109` — CHINCHES DE COLO,OFICE. LN — **[PAPELERIA]**
+* `BORRA110` — BORRADORES P/P ACRILICA — **[PAPELERIA]**
+* `HOJAS111` — HOJAS CORRECT. ROSADA — **[PAPELERIA]**
+* `PEGA112` — PEGA BLANCA GALON — **[PAPELERIA]**
+* `CILIN113` — CILINDRO DE PAPEL BOND — **[PAPELERIA]**
+* `PIZARR114` — PIZARRON ACRILICO GRAND — **[PAPELERIA]**
+* `CARTL115` — CARTULINA OPALINA CARTA — **[PAPELERIA]**
+* `CARTU116` — CARTUCHO MARCA ELEDO — **[PAPELERIA]**
+* `CARTU117` — CARTUCHO MARCA PRINT PL — **[PAPELERIA]**
+* `GANCHO118` — GANCHOS #22 FASTENERS — **[PAPELERIA]**
+* `CINTA120` — CINTA DE EMBALAR MARRON — **[PAPELERIA]**
+* `CARTUL121` — PAPEL BON BLANCO PQTE — **[PAPELERIA]**
+* `ETIQUE122` — ETIQUE.LABEL INKJET AUTO — **[PAPELERIA]**
+* `CARPET123` — CARPETAS TRASNPARENTES — **[PAPELERIA]**
+
+### Bloque 2: `PLOMERIA GALVANIZADO` (24 ítems)
+* `UNION200` — UNION DE 1" Y,1/2 GALVA — **[PLOMERIA GALVANIZADO]**
+* `UNION201` — UNION UNIVERSAL 1",GALV — **[PLOMERIA GALVANIZADO]**
+* `ANILLO202` — ANILLO 2" GALVANIZADO — **[PLOMERIA GALVANIZADO]**
+* `CODO203` — CODO DE 2" GALVANIZADO — **[PLOMERIA GALVANIZADO]**
+* `CODO204` — CODO DE 1" Y 1/2 GALVA — **[PLOMERIA GALVANIZADO]**
+* `CODO205` — CODO DE 3/4 GALVANI — **[PLOMERIA GALVANIZADO]**
+* `ANILLO206` — ANILLO DE 3/4 GALVA — **[PLOMERIA GALVANIZADO]**
+* `ANILLO207` — ANILLO DE 1" GALVA — **[PLOMERIA GALVANIZADO]**
+* `REDUCC208` — REDUCCION 2" A 3/4 GALVA — **[PLOMERIA GALVANIZADO]**
+* `TAPON209` — TAPON MACHO 3/4 GALVA — **[PLOMERIA GALVANIZADO]**
+* `REDCC210` — REDUCCION 1" Y 1/2 A 1/2 — **[PLOMERIA GALVANIZADO]**
+* `CODO211` — CODO 1"A 1/2 GALVANIZADO — **[PLOMERIA GALVANIZADO]**
+* `LLAVE212` — LLAVE DE TUBO DE 24" — **[PLOMERIA GALVANIZADO]**
+* `ANILLO213` — ANILLO DE 1/2 GALV — **[PLOMERIA GALVANIZADO]**
+* `LLAVE214` — LLAVE DE BOLA 3" GALV — **[PLOMERIA GALVANIZADO]**
+* `LLAVE215` — LLAVE DE BOLA 1" Y 1/2 G. — **[PLOMERIA GALVANIZADO]**
+* `REDUC216` — REDUCCION DE 2"A 1/2 G — **[PLOMERIA GALVANIZADO]**
+* `REDUC217` — REDUCCION DE 3/4 A 1/2 G. — **[PLOMERIA GALVANIZADO]**
+* `DRESEL218` — UNION DRESEL 1" GALVA — **[PLOMERIA GALVANIZADO]**
+* `DRESEL219` — UINION DRESEL 1" 1/2 G — **[PLOMERIA GALVANIZADO]**
+* `TAPON220` — TAPON HEMBRA 3/4 GALV — **[PLOMERIA GALVANIZADO]**
+* `CODO221` — CODO REDUCCION 1" 1/2 — **[PLOMERIA GALVANIZADO]**
+* `ANILLO222` — ANILLO DE 1" Y 1/4 GALVA — **[PLOMERIA GALVANIZADO]**
+* `TARRA223` — TARRAJA DE 3/4 — **[PLOMERIA GALVANIZADO]**
+
+### Bloque 3: `PLOMERIA PLASTICO` (47 ítems)
+* `ANILLO300` — ANILLO ROSC PEGA 2" PLAST — **[PLOMERIA PLASTICO]**
+* `ANILLO301` — ANILLO ROSCA PEGA 1"1/2 — **[PLOMERIA PLASTICO]**
+* `ANILLO302` — ANILLO 1/2 ROSCA PLAST — **[PLOMERIA PLASTICO]**
+* `ANILLO303` — ANILLO ROSCA 1" PLASTICO — **[PLOMERIA PLASTICO]**
+* `ANILLO304` — ANILLO 3/4 ROSCA — **[PLOMERIA PLASTICO]**
+* `UNION305` — UNION DE1" Y 1/2 ROSCA — **[PLOMERIA PLASTICO]**
+* `UNION306` — UNION DE 2" Y 1/2 DRES — **[PLOMERIA PLASTICO]**
+* `UNION307` — UNION DE 1" PLASTICO — **[PLOMERIA PLASTICO]**
+* `UNION308` — UNION UNIVERSAL 3/4 — **[PLOMERIA PLASTICO]**
+* `UNION309` — JUNTA DRES, 1/2 PLASTICO — **[PLOMERIA PLASTICO]**
+* `LLAVE310` — LLAVE CIERRE RAPIDO — **[PLOMERIA PLASTICO]**
+* `CANILLA311` — CANILLA FLEXIBLE 1/2*1/2 — **[PLOMERIA PLASTICO]**
+* `CANILLA312` — CANILLA FLEX 1/2*1/2 MET — **[PLOMERIA PLASTICO]**
+* `CODO313` — TEE DE 1" PEGA — **[PLOMERIA PLASTICO]**
+* `TEE00314` — TTE DE 1" Y 1/2 PEGA — **[PLOMERIA PLASTICO]**
+* `TEE00315` — TEE DE 1" Y 1/2 PEGA — **[PLOMERIA PLASTICO]**
+* `LLAVE0316` — LLAVE PARA ENFRIADOR PLAS — **[PLOMERIA PLASTICO]**
+* `LLAVE0317` — LLAVE PARA ENFRIADOR MET — **[PLOMERIA PLASTICO]**
+* `REGAD318` — LLAVE1/2 REGADE DE BAÑO — **[PLOMERIA PLASTICO]**
+* `TAPON319` — TAPON HEMBRA 3/4 PLASTIC — **[PLOMERIA PLASTICO]**
+* `TAPON320` — TAPON MACHO 3/4 PLASTIC — **[PLOMERIA PLASTICO]**
+* `SELLO321` — SELLO PARA TANQUE WTC — **[PLOMERIA PLASTICO]**
+* `UNION322` — UNION DRESEL 1" PLASTICO — **[PLOMERIA PLASTICO]**
+* `SIFON323` — SIFON DE GOMA 1" Y 1/4 — **[PLOMERIA PLASTICO]**
+* `SIFON324` — SIFON PLASTICO 1"Y 1/4 — **[PLOMERIA PLASTICO]**
+* `UNION325` — UNION UNIVERSAL 2" ROSCA — **[PLOMERIA PLASTICO]**
+* `CODO326` — CODO DE 90 DE 2" PEGA — **[PLOMERIA PLASTICO]**
+* `CODO327` — CODO DE 90 DE 2" ROSCA — **[PLOMERIA PLASTICO]**
+* `JUNTA328` — JUNTA UNIV.1" UNIVER ROS — **[PLOMERIA PLASTICO]**
+* `JUNTA329` — JUNTA UNIV.3"1/2 — **[PLOMERIA PLASTICO]**
+* `TE0E330` — TEE 1" Y 1/2 — **[PLOMERIA PLASTICO]**
+* `SIFON331` — SIFON METALICO 1" Y 1/4 — **[PLOMERIA PLASTICO]**
+* `HERRAJ332` — HERRAJE DE POCETA AMARI — **[PLOMERIA PLASTICO]**
+* `HERRAJ333` — HERRAJE DE POCETA BLANC — **[PLOMERIA PLASTICO]**
+* `CONEC334-A` — CONECTOR MACHOS 1" — **[PLOMERIA PLASTICO]**
+* `CONEC334-B` — CONECTOR MACHOS 1" Y 1/2 — **[PLOMERIA PLASTICO]**
+* `CONEC335` — CONECTOR HEMBRA 1" PYR — **[PLOMERIA PLASTICO]**
+* `TAPA336` — TAPA PARA POCETA BLANCA — **[PLOMERIA PLASTICO]**
+* `ANILLO337` — ANILLO 1" ROSCA Y PEGA — **[PLOMERIA PLASTICO]**
+* `UNION338` — UNION DE 1" ROSCA — **[PLOMERIA PLASTICO]**
+* `CODO339` — CODO DE 1" PEGA — **[PLOMERIA PLASTICO]**
+* `REDUC340` — REDUCCION 3/4 A 1/2 ROSCA — **[PLOMERIA PLASTICO]**
+* `SIFON341` — SIFON LAVAMANOS 1" 1/2 — **[PLOMERIA PLASTICO]**
+* `REDUC342` — REDUCCION DE 2"A 1/2 — **[PLOMERIA PLASTICO]**
+* `YPLAS343` — 110*45 AGUAS NEGRAS — **[PLOMERIA PLASTICO]**
+* `CODO344` — CODO 90 AGUAS NEGRAS — **[PLOMERIA PLASTICO]**
+* `UNION345` — UNION 1/2 PLASTICO — **[PLOMERIA PLASTICO]**
+
+### Bloque 4: `INVENTARIO HERRERIA` (16 ítems)
+* `PASAD400` — PASADORES HIERRO — **[INVENTARIO HERRERIA]**
+* `BIZAG401` — BIZAGRA PEQUEÑA — **[INVENTARIO HERRERIA]**
+* `PASAD402` — PASADORES PEQUEÑOS — **[INVENTARIO HERRERIA]**
+* `LIJA403` — LIJA 1200 — **[INVENTARIO HERRERIA]**
+* `LIJA404` — LIJA500 — **[INVENTARIO HERRERIA]**
+* `DELAN405` — DELANTAL DE CUERRPO — **[INVENTARIO HERRERIA]**
+* `PRENS406` — PRENSA PEQUEÑA — **[INVENTARIO HERRERIA]**
+* `GUAN407` — GUANTES DE CARNAZA — **[INVENTARIO HERRERIA]**
+* `TROZA408` — TROZADORAS — **[INVENTARIO HERRERIA]**
+* `TUBO409` — TUBO GARBANIZADO 3/4 — **[INVENTARIO HERRERIA]**
+* `TUBO410` — TUBO GARBANIZADO 1"*1/2 — **[INVENTARIO HERRERIA]**
+* `TUBO411` — TUBO ESTRUCTURAL 6MTS — **[INVENTARIO HERRERIA]**
+* `MARC412` — ESTRUCTURA PARA MARCO — **[INVENTARIO HERRERIA]**
+* `ANGULO413` — ANGULO 6MTRS — **[INVENTARIO HERRERIA]**
+* `TUBO414` — TUBO 1*1 6MTRS — **[INVENTARIO HERRERIA]**
+* `BIZAG415` — BIZAGRA PUERT DE MADERA — **[INVENTARIO HERRERIA]**
+
+### Bloque 5: `INVENTARIO TRANSPORTE` (55 ítems)
+* `BOMB500` — BOMBILLO 1CONT,S25,12V — **[INVENTARIO TRANSPORTE]**
+* `BOMB501` — BOMBILLO 2CONT,S25,12V — **[INVENTARIO TRANSPORTE]**
+* `BOMB502` — BOMBILLO 1 CONTA, S25,24V — **[INVENTARIO TRANSPORTE]**
+* `BOMB503` — BOMBILLO 2 CONTAC,S25,24V — **[INVENTARIO TRANSPORTE]**
+* `REFRIG504` — REFRIGERANTE COOLANT 3,7 — **[INVENTARIO TRANSPORTE]**
+* `REFRIG505` — REFRIGERANTE MR CARD 3,7 — **[INVENTARIO TRANSPORTE]**
+* `TRIANG506` — TRIANGULO DE SEGURIDAD — **[INVENTARIO TRANSPORTE]**
+* `CAUCHO507` — CAUCHO FIREST GT65,1819,5 — **[INVENTARIO TRANSPORTE]**
+* `LIGA508` — LIGA PARA FRENOS — **[INVENTARIO TRANSPORTE]**
+* `GRASA509` — GRASA INCA 15 KILOS — **[INVENTARIO TRANSPORTE]**
+* `GRASA510` — GRASA VENOCO 8 KILOS — **[INVENTARIO TRANSPORTE]**
+* `EXTIN511` — EXTIN,POLVO SECO PEQUEÑ — **[INVENTARIO TRANSPORTE]**
+* `EXTIN512` — EXTIN,POLVO SECO MEDIANO — **[INVENTARIO TRANSPORTE]**
+* `EXTIN513` — EXTIN,POLVO SECO CARRITO — **[INVENTARIO TRANSPORTE]**
+* `FILTRO514` — FILTRO AIRE WIX 46541 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO515` — FILTRO TECTIL PSD480/1 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO516` — FILTRO WIX 33219 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO517` — FILTRO QUALILY PARTS 3690 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO518` — FILTRO WEB .W.3690 ACEITE — **[INVENTARIO TRANSPORTE]**
+* `FILTRO519` — FILTRO PATERMO ACEITE,105 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO520` — FILTRO ECO FIL,1774,51774 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO521` — FILTRO ECO FIL 1832 ACEITE — **[INVENTARIO TRANSPORTE]**
+* `FILTRO522` — FILTRO PERFORMANCE L1810 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO523` — FILTRO MILLAR A.4847 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO524` — FILTRO,ECO1748 FILL A.51748 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO525` — FILTRO WIX 51810 ACEITE — **[INVENTARIO TRANSPORTE]**
+* `FILTRO526` — FILTRO PARTMO A43 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO527` — FILT,SEPARADOR PSD460/1 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO528` — FILTROS WIX 33231 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO529` — FILT,TRACTOR TECTIL PSL156 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO530` — FILTRO SEPARAD,NKE,33231 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO531` — FILTRO W/2883C — **[INVENTARIO TRANSPORTE]**
+* `FILTRO532` — FILT,ACEITE W/7237 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO533` — FILTRO WP 3318 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO534` — FILTRO WIX ACEITE 24071 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO535` — FILTRO FS90P PERFORMANCE — **[INVENTARIO TRANSPORTE]**
+* `FILTRO536` — FILTRO ECOFIL 1411/51411 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO537` — FILTRO WIX 34022 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO538` — FILTRO ISUZO 141125 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO539` — FILTRO ISUZO 130523 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO540` — FILTRO FVR WIX 42521 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO541` — FILTRO AIRE WIX 2548 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO542` — FILTRO AIRE WIX 3499 — **[INVENTARIO TRANSPORTE]**
+* `FILTRO543` — FILTRON AIRE WIX 554 — **[INVENTARIO TRANSPORTE]**
+* `SACAFIL544` — SACA FILTRO — **[INVENTARIO TRANSPORTE]**
+* `FILTRO545` — FILTRO GASOLINA 33260 — **[INVENTARIO TRANSPORTE]**
+* `BATERIA546` — BATERIAS 1200 AMP — **[INVENTARIO TRANSPORTE]**
+* `BATERIA547` — BATERIA 1300 AMP VERKO — **[INVENTARIO TRANSPORTE]**
+* `AGUA548` — AGUA PARA BATERIAS — **[INVENTARIO TRANSPORTE]**
+* `CAUCHO549` — CAUCHOS RIN 22,5 SIN RIN — **[INVENTARIO TRANSPORTE]**
+* `GATO550` — GATO CAIMAN 10TN — **[INVENTARIO TRANSPORTE]**
+* `CARDAN551` — CARDANDAN — **[INVENTARIO TRANSPORTE]**
+* `CAUCHO552` — CAUCHOS RIN 22,5 CON RIN — **[INVENTARIO TRANSPORTE]**
+* `RADIAD553` — RADIADORES PARA AUTOBUS — **[INVENTARIO TRANSPORTE]**
+* `RADIAD554` — RADIADOR PEQUEÑO — **[INVENTARIO TRANSPORTE]**
+
+### Bloque 6: `INVENTARIO JARDINERIA` (7 ítems)
+* `FUMIG600` — FUMIGADORA MANUAL — **[INVENTARIO JARDINERIA]**
+* `TOBO601` — TOBO PARA THINNER — **[INVENTARIO JARDINERIA]**
+* `FUMIG602` — FUMIGADORA MANU, PEQU — **[INVENTARIO JARDINERIA]**
+* `INSEP603` — INSECTICIDA LIQUIDO 1/2 LT — **[INVENTARIO JARDINERIA]**
+* `CABO604` — CABO PARA ESCARDILLA — **[INVENTARIO JARDINERIA]**
+* `DESML605` — DESMALEZADORA — **[INVENTARIO JARDINERIA]**
+* `DESML606` — DESMALEZADORA CARRITO — **[INVENTARIO JARDINERIA]**
+
+### Bloque 7: `INVENTARIO FERRETERIA` (34 ítems)
+* `ALICATE700` — ALICATE MANUAL — **[INVENTARIO FERRETERIA]**
+* `PALUST701` — PALUSTRA METAL — **[INVENTARIO FERRETERIA]**
+* `CINCEL702` — CINCEL PUNTA CHATA — **[INVENTARIO FERRETERIA]**
+* `CINCEL703` — CINCEL PUNTA FINA — **[INVENTARIO FERRETERIA]**
+* `LENTE704` — LENTE DE SEGURIDAD GOMA — **[INVENTARIO FERRETERIA]**
+* `LENTE705` — LENTE DE SEGUR, NORMAL — **[INVENTARIO FERRETERIA]**
+* `CHALECO706` — CHALECOS TRANSITO — **[INVENTARIO FERRETERIA]**
+* `BOTAS707` — BOTAS PLASTICAS 37 PAR — **[INVENTARIO FERRETERIA]**
+* `PONCHO708` — PONCHO CAMISON — **[INVENTARIO FERRETERIA]**
+* `RAMP709` — RAMPLUS 7/32 — **[INVENTARIO FERRETERIA]**
+* `REMACH710` — REMACHES 3/16 — **[INVENTARIO FERRETERIA]**
+* `CRUZ711` — CAJA DE CRUZ ROJA — **[INVENTARIO FERRETERIA]**
+* `CASCO712` — CASCOS AZUL — **[INVENTARIO FERRETERIA]**
+* `HIDRO713` — HIDROYET — **[INVENTARIO FERRETERIA]**
+* `BARNIZ714` — BARNIZ GALON — **[INVENTARIO FERRETERIA]**
+* `BLOQUE715` — BLOQUE DE CEMENTO 15 — **[INVENTARIO FERRETERIA]**
+* `PALO716` — PALO DE EXTENSION 1,5MTR — **[INVENTARIO FERRETERIA]**
+* `PALO717` — PALO DE EXTENSION 2MTR — **[INVENTARIO FERRETERIA]**
+* `YESO718` — SACO DE YESO — **[INVENTARIO FERRETERIA]**
+* `ESPAT719` — ESPATULA GRANDE — **[INVENTARIO FERRETERIA]**
+* `ESPATU720` — ESPATULA PEQUEÑA — **[INVENTARIO FERRETERIA]**
+* `PINTURA721` — PINTURA EPOXICA AZUL — **[INVENTARIO FERRETERIA]**
+* `CATALI722` — CATALIZADOR — **[INVENTARIO FERRETERIA]**
+* `FONDO723` — FONDO PARA HERRERIA ROJ — **[INVENTARIO FERRETERIA]**
+* `SELLAD724` — SELLADOR PARA MADERA — **[INVENTARIO FERRETERIA]**
+* `PINTURA725` — PINTURA , CANCHAS BLANCA — **[INVENTARIO FERRETERIA]**
+* `PINTURA726` — PINTURA CANCHAS VERDE — **[INVENTARIO FERRETERIA]**
+* `PINTURA727` — PINTURA,CANCHA ROJA — **[INVENTARIO FERRETERIA]**
+* `PINTURA728` — PINTURA CANCHA AZUL — **[INVENTARIO FERRETERIA]**
+* `BANDEJ729` — BANDEJAS C/ RODILLOS — **[INVENTARIO FERRETERIA]**
+* `BANDEJ730` — BANDEJAS S/ RODILLOS — **[INVENTARIO FERRETERIA]**
+* `BANDEJ731` — BANDEJAS USADAS S/RODI — **[INVENTARIO FERRETERIA]**
+* `BANDEJ732` — BAN,RODILLO TEXTURIZADO — **[INVENTARIO FERRETERIA]**
+* `RAMPLU733` — RAMPLUS 3/8 NARANJA — **[INVENTARIO FERRETERIA]**
+
+### Bloque 8: `INV. LIMPIEZA` (42 ítems)
+* `PALO800` — PALO DE MADERA P/CEPILLO — **[INV. LIMPIEZA]**
+* `TUBO801` — TUBO C/ ROSCA,P/HARAGAN — **[INV. LIMPIEZA]**
+* `TUBO802` — TUBO PARA ESCOBILLON — **[INV. LIMPIEZA]**
+* `HARAG803` — HARAGANES — **[INV. LIMPIEZA]**
+* `TUBO804` — PALO PARA HARAGANES — **[INV. LIMPIEZA]**
+* `PALO805` — PALO PLASTICO P/PALA — **[INV. LIMPIEZA]**
+* `PALO806` — PALO DE MADERA P/PALA — **[INV. LIMPIEZA]**
+* `CEPILLO807` — CEPILLOS LIMPIA POCETAS — **[INV. LIMPIEZA]**
+* `GUANTE808` — GUANTES PLSTICOS PAR — **[INV. LIMPIEZA]**
+* `CEPILLO809` — CEPILLO DE LAVAR — **[INV. LIMPIEZA]**
+* `HARAG810` — HARAGAN LIMPIA VIDRIO — **[INV. LIMPIEZA]**
+* `UNION811` — UINION PLST,P/ESCOBILLON — **[INV. LIMPIEZA]**
+* `BASE812` — BASE DE CEPILLO PULIDORA — **[INV. LIMPIEZA]**
+* `ESPONJ813` — ESPONJA P/PULIDORA/MED — **[INV. LIMPIEZA]**
+* `ESPONJ814` — ESPONJA P/PULIDORA/PEQ — **[INV. LIMPIEZA]**
+* `CEPILLO815` — CEPILLO P/ PULID/GRANDE — **[INV. LIMPIEZA]**
+* `CEPILLO816` — CEPILLO P, PULIDO/PEQUEÑO — **[INV. LIMPIEZA]**
+* `CEPILLO817` — CEPILLO ,PULID/MEDIANO — **[INV. LIMPIEZA]**
+* `CEPILLO818` — CEPILLO,BARRER GRANDE — **[INV. LIMPIEZA]**
+* `CEPILLO819` — CEPILLO,BARRER MEDIANO — **[INV. LIMPIEZA]**
+* `CEPILLO820` — CEPILLO P/BARRER PEQUEÑ — **[INV. LIMPIEZA]**
+* `TOBO821` — TOBO DE AGUA PEQUEÑO — **[INV. LIMPIEZA]**
+* `TAPA822` — TAPA DE TOBO PEQUEÑA — **[INV. LIMPIEZA]**
+* `TAPA823` — TAPA DE TOBO MEDIANA — **[INV. LIMPIEZA]**
+* `TAPA824` — TAPA DE TOBO GRANDE — **[INV. LIMPIEZA]**
+* `LIMPIA825` — LIMPIA VIDRIOS VALE — **[INV. LIMPIEZA]**
+* `KEROS826` — KEROSENE 2,5 LTRS — **[INV. LIMPIEZA]**
+* `PONCHE827` — PONCHERA PLASTICA — **[INV. LIMPIEZA]**
+* `MOPA839` — MOPA — **[INV. LIMPIEZA]**
+* `PIPOTE829` — PIPOTE PARA BASURA GRIS — **[INV. LIMPIEZA]**
+* `BOLSAS830` — BOLSAS PARA PAPELERA — **[INV. LIMPIEZA]**
+* `LIMPIAP831` — LIMPIAQ POCETA LTRS — **[INV. LIMPIEZA]**
+* `DESENG832` — DESENGRASANTE LTRS — **[INV. LIMPIEZA]**
+* `ESCOBI833` — ESCOBILLON GRANDE — **[INV. LIMPIEZA]**
+* `ESCOBI834` — ESCOBILLON PEQUEÑO — **[INV. LIMPIEZA]**
+* `PALA834` — PALA PLAST, CON PALO — **[INV. LIMPIEZA]**
+* `CARRITO835` — CARRITO ESCURRIDOR — **[INV. LIMPIEZA]**
+* `CHUPON836` — CHUPON DESTAPA POCETA — **[INV. LIMPIEZA]**
+* `TRIANG837` — TRIANGULO DE PRECAUCION — **[INV. LIMPIEZA]**
+* `RASTRL838` — RASTRILLO GRANDE — **[INV. LIMPIEZA]**
+* `BIDONES839` — BIDONES DE 20 LTRS RETOR — **[INV. LIMPIEZA]**
+* `PULI839` — PULIDORAS GRANDE — **[INV. LIMPIEZA]**
+
+### Bloque 9: `INV. VARIOS` (8 ítems)
+* `LAVAMA900` — LAVAMANOS — **[INV. VARIOS]**
+* `PEDES901` — PEDESTAL PARA LAVAMNO — **[INV. VARIOS]**
+* `FILTROA902` — FILTRO DE AGUA — **[INV. VARIOS]**
+* `TANQUE903` — TANQUE DE POCETAS — **[INV. VARIOS]**
+* `TELEV904` — TELEVISOR GRANDE — **[INV. VARIOS]**
+* `TRANSF905` — TRANSFORMADOR — **[INV. VARIOS]**
+* `TAPA906` — TAPA DE POCETA NEGRA — **[INV. VARIOS]**
+* `POCETAS907` — POCETAS — **[INV. VARIOS]**
+
+### Bloque 10: `INV. ELECTRICIDAD` (93 ítems)
+* `CAJA 1000` — CAJA DE 8 BREKER — **[INV. ELECTRICIDAD]**
+* `CABLE1001` — CABLE USB — **[INV. ELECTRICIDAD]**
+* `CONDE1002` — CONDENSADOR 220 GRANDE — **[INV. ELECTRICIDAD]**
+* `CONDE1003` — CONDENSADOR PEQUEÑO — **[INV. ELECTRICIDAD]**
+* `TESTE1004` — WATERPROOT — **[INV. ELECTRICIDAD]**
+* `PONET1005` — BUZZER TIPO CB2,30 110 — **[INV. ELECTRICIDAD]**
+* `FLUORC1006` — T12/20W — **[INV. ELECTRICIDAD]**
+* `TRANS1007` — TRANSFORMADOR 400W — **[INV. ELECTRICIDAD]**
+* `ARVI1008` — ARVIDAL GUAYA # 6, 110MTR — **[INV. ELECTRICIDAD]**
+* `TERMI1009` — TERMINAL MACHO TIPO ORQ — **[INV. ELECTRICIDAD]**
+* `TERMI1010` — TERM.MACHO CABLE — **[INV. ELECTRICIDAD]**
+* `TERMI1011` — TERMINAL HEMBRA — **[INV. ELECTRICIDAD]**
+* `SOCATE1012` — SOCATE SOPORTE TERTER — **[INV. ELECTRICIDAD]**
+* `ANILLO1013` — ANILLO METALICO 3/4 — **[INV. ELECTRICIDAD]**
+* `TEMP1014` — TEMPORIZADOR CAJA AMAR — **[INV. ELECTRICIDAD]**
+* `BOBIN1015` — BOBINA20W,110V PARA LAM — **[INV. ELECTRICIDAD]**
+* `TOMA1016` — TOMACORRIENTE 20/12 250V — **[INV. ELECTRICIDAD]**
+* `BASES1017` — BASES PARA LAMP,20WT — **[INV. ELECTRICIDAD]**
+* `LAMP1018` — LAMPARA FLUOREC,22WT — **[INV. ELECTRICIDAD]**
+* `APLIQ1019` — APLIQUE PARA PARED,120V — **[INV. ELECTRICIDAD]**
+* `TORNI1020` — TORNI, TIRA FONDO 1/8*1 — **[INV. ELECTRICIDAD]**
+* `REMAC1021` — REMACHES 1/8*1/2 — **[INV. ELECTRICIDAD]**
+* `TUERC1022` — TUERCAS — **[INV. ELECTRICIDAD]**
+* `TORNI1023` — TORNI,TIRA FONDO 1/8*1/2 — **[INV. ELECTRICIDAD]**
+* `TORNI1024` — TORNILLO1/8*1 — **[INV. ELECTRICIDAD]**
+* `TORNI1025` — TORN,5M*1/2MM — **[INV. ELECTRICIDAD]**
+* `TORNI1026` — TORNILLO 4*10 — **[INV. ELECTRICIDAD]**
+* `TORNI1027` — TORNI, TIRAFONDO 3/16*1/2 — **[INV. ELECTRICIDAD]**
+* `TORNI1028` — TORNI,TIRA FONDO 1/4*1 — **[INV. ELECTRICIDAD]**
+* `TORNI1029` — TORNI.AVELLANADO1/8*1/2 — **[INV. ELECTRICIDAD]**
+* `TORN1030` — TORNILLO ROSCANTE — **[INV. ELECTRICIDAD]**
+* `BASES1031` — BASES PARA LAMP,TORNILLO — **[INV. ELECTRICIDAD]**
+* `ADACT1032` — ADACTADOR, BENJAMIN 110V — **[INV. ELECTRICIDAD]**
+* `CAPAC1033` — CAPACITOR CBB61, 50/60H — **[INV. ELECTRICIDAD]**
+* `CAPAC1034` — CAPACITOR CBB613MF,50/60C — **[INV. ELECTRICIDAD]**
+* `CAPAC1035` — CAPACITOR 50/60HZ 3HF — **[INV. ELECTRICIDAD]**
+* `CAPAC1036` — CAPACITOR 30F450VAC — **[INV. ELECTRICIDAD]**
+* `CAPAC1037` — CAPAC,450E,3MF50/60H2 — **[INV. ELECTRICIDAD]**
+* `CAPA1038` — CAPAC,CBB61,FU,50/60H2 — **[INV. ELECTRICIDAD]**
+* `CAPA1039` — 3MFD,450VAC — **[INV. ELECTRICIDAD]**
+* `INTERR1040` — INTER,DOBLE ,P EMPOTRAR — **[INV. ELECTRICIDAD]**
+* `CAJETI1041` — CAJETIN 4*4 — **[INV. ELECTRICIDAD]**
+* `ANILLO1042` — ANILLOS GALVANIZADOS1/2 — **[INV. ELECTRICIDAD]**
+* `ANILLO1043` — ANILLLOS DE 1" — **[INV. ELECTRICIDAD]**
+* `DETEC1044` — DETECTOR DE INCENDIO — **[INV. ELECTRICIDAD]**
+* `BALAS1045` — BALASTRO2*40,110/130V — **[INV. ELECTRICIDAD]**
+* `SOCATE1046` — SOCATE,LAMPARA FLUOREC — **[INV. ELECTRICIDAD]**
+* `INTERR1047` — APAGADOR, UNIPOLAR.SEN — **[INV. ELECTRICIDAD]**
+* `SOPOT1048` — SOPORTE PARA BREKER — **[INV. ELECTRICIDAD]**
+* `ANILLO1049` — ANILLOS 3/4 — **[INV. ELECTRICIDAD]**
+* `ANILLO1050` — ANILLO 1/2 — **[INV. ELECTRICIDAD]**
+* `HALOG1051` — HALOGENO1500V — **[INV. ELECTRICIDAD]**
+* `TAPA1052` — TAPA P/TOMA CORRI,DOBLE — **[INV. ELECTRICIDAD]**
+* `TAPA1051-A` — TAPA SENCILLA,P/APAGADOR — **[INV. ELECTRICIDAD]**
+* `TAPA1053` — TAPA P.INTERRU,DOBLE — **[INV. ELECTRICIDAD]**
+* `INTERR1054` — INTERRUCTOR,5130 12V — **[INV. ELECTRICIDAD]**
+* `ERGAN1055` — ERGANSAL 120V 60C 1*40 — **[INV. ELECTRICIDAD]**
+* `ARRAN1056` — ARRANCADORES FS2, 4/22W — **[INV. ELECTRICIDAD]**
+* `ARRAN1057` — ARRANCADOR FS4, 4/22WFS4 — **[INV. ELECTRICIDAD]**
+* `TOMA1058` — TOMACORRIENTE SENCILLO — **[INV. ELECTRICIDAD]**
+* `SOCATE1059` — SOCATE DE PORCELANA 220 — **[INV. ELECTRICIDAD]**
+* `TAPA1060` — TAPA CIEGA 2/4 METALICA — **[INV. ELECTRICIDAD]**
+* `TAPA1061` — TAPA CIEGA 2/4 CAJETIN 1*4 — **[INV. ELECTRICIDAD]**
+* `TAPA1062` — TAPA CIEGA CAJETIN 4*4 — **[INV. ELECTRICIDAD]**
+* `ABRAS1063` — ABRAZADERA OMEGA 2" — **[INV. ELECTRICIDAD]**
+* `ABRAS1064` — ABRAZADERA OMEGA 1/2 — **[INV. ELECTRICIDAD]**
+* `ABRAS1065` — ABRAZADERA OMEGA 1/1 — **[INV. ELECTRICIDAD]**
+* `ABRAS1066` — ABRAZADERA 3/4 — **[INV. ELECTRICIDAD]**
+* `BALAST1067` — BALASTRO ELECTRO,1/20 110 — **[INV. ELECTRICIDAD]**
+* `BALAST1068` — BALASTRO BIGLUZ J254,220 — **[INV. ELECTRICIDAD]**
+* `BALAST1069` — BALASTR,J254M 220 BIGLUZ — **[INV. ELECTRICIDAD]**
+* `BALAST1070` — BALAST,J254M220 BIGLUZ — **[INV. ELECTRICIDAD]**
+* `BALAST1071` — BALASTRO,SILVANIA110/130 — **[INV. ELECTRICIDAD]**
+* `INTERR1072` — INTERRUCTOR DE INCENCIO — **[INV. ELECTRICIDAD]**
+* `MODUL1073` — MODULO DE CONTROL INCED — **[INV. ELECTRICIDAD]**
+* `COOP1074` — COOPER WRING DEVICES — **[INV. ELECTRICIDAD]**
+* `VACES 1075` — BASE PARA LAMPARAS — **[INV. ELECTRICIDAD]**
+* `BALAST1077` — BALASTRO ULTRAMAS T8 — **[INV. ELECTRICIDAD]**
+* `CURBA1078` — CURBA ELECTRICA 1/2 — **[INV. ELECTRICIDAD]**
+* `SYLVAN1079` — SYLUANIA0 2*40 120V — **[INV. ELECTRICIDAD]**
+* `BALAST1080` — BALASTRO SILVANIA0,68 2*40 — **[INV. ELECTRICIDAD]**
+* `BALAST1081` — BALASTRO SILVANIA0,2*40 — **[INV. ELECTRICIDAD]**
+* `BALAST1082` — BALASTRO REACTOR 400VOL — **[INV. ELECTRICIDAD]**
+* `FUSIBL1083` — FUSIBLE 5AMP — **[INV. ELECTRICIDAD]**
+* `BALAST1084` — BALASTRO (SIN ESPECIFICAR) — **[INV. ELECTRICIDAD]**
+* `TERM1085` — TERMICO MODELO — **[INV. ELECTRICIDAD]**
+* `GRAPA1086` — GRAPA PISA CABLE 12 — **[INV. ELECTRICIDAD]**
+* `GRAPA1087` — GRAPA PISA CABLE 10 — **[INV. ELECTRICIDAD]**
+* `CAJA 1088` — CAJA DE ELECT,28*20*10 — **[INV. ELECTRICIDAD]**
+* `ABRAD1090` — ABRAZADERA P/POSTE — **[INV. ELECTRICIDAD]**
+* `PERR1091` — PERRO PARA GUAYA — **[INV. ELECTRICIDAD]**
+* `SEPAR1092` — SEPARADOR DE CERAMICA — **[INV. ELECTRICIDAD]**
+* `BASE1093` — BASE PARA LAMPARAS — **[INV. ELECTRICIDAD]**
+
+### Bloque 11: `INV. REFRIGERACION` (31 ítems)
+* `GOMAS1100` — GOMAS REFRIGE,3/4*3/8 — **[INV. REFRIGERACION]**
+* `GOMAS1101` — GOMAS REFRIGE,1/2*3/8 — **[INV. REFRIGERACION]**
+* `GOMAS1102` — GOMAS REFRIG,3/4*3/8 — **[INV. REFRIGERACION]**
+* `TERM1103` — TERMICO MODE,QOP 12 MIL — **[INV. REFRIGERACION]**
+* `TERM1104` — TERMICO MODE,QOP 24MIL — **[INV. REFRIGERACION]**
+* `TERM1105` — TERMICO MODE,QOP 18 MIL — **[INV. REFRIGERACION]**
+* `LIMPI1106` — LIMPIADOR P/AIRE — **[INV. REFRIGERACION]**
+* `GEST1107` — GESTETNER — **[INV. REFRIGERACION]**
+* `DEVEL1108` — DEVELOPER — **[INV. REFRIGERACION]**
+* `MAGN1109` — MAGNETIZADOR DE POLVO — **[INV. REFRIGERACION]**
+* `BOMB1110` — BOMBONA DE OXIGENO — **[INV. REFRIGERACION]**
+* `MALLA1111` — MALLA P/CONDENSADOR — **[INV. REFRIGERACION]**
+* `ESPON1112` — ESPONJAS DE AIRE ACOND — **[INV. REFRIGERACION]**
+* `EXTRAC1113` — EXTRACTOR GRANDE IND — **[INV. REFRIGERACION]**
+* `REGLE1114` — REGLETAS — **[INV. REFRIGERACION]**
+* `TUBO1115` — TUBO DE PVC 1" — **[INV. REFRIGERACION]**
+* `TUBO1116` — TUBO PLAST,4,1/2 3MTRS — **[INV. REFRIGERACION]**
+* `TUBO1117` — TUBO PLASTICO 2" — **[INV. REFRIGERACION]**
+* `TUBO1118` — TUBO PLASTICO 3/8 — **[INV. REFRIGERACION]**
+* `TUBO1119` — TUBO PLASTICO PVC 1/2 — **[INV. REFRIGERACION]**
+* `TUBO 1120` — TUBO PLSTI,AZUL ROSCA — **[INV. REFRIGERACION]**
+* `MAQUI1121` — MAQUINA DE SOLDAR G. — **[INV. REFRIGERACION]**
+* `MOTOR1122` — MOTOR TRIFASICO — **[INV. REFRIGERACION]**
+* `VIDRIO1123` — VIDRIOS CUADRADO PEQUE, — **[INV. REFRIGERACION]**
+* `COMPR1124` — COMP. GRANDE/220V.13952 — **[INV. REFRIGERACION]**
+* `COMPR1125` — COMPR.PEQ,MONOFASICO — **[INV. REFRIGERACION]**
+* `ANI/CE1126` — ANILLO,CERA/ CON REB Y JU — **[INV. REFRIGERACION]**
+* `BOLSAS1127` — BOLSAS NEGRAS 40KILOS — **[INV. REFRIGERACION]**
+* `CANALE1128` — CANALETAS DE FLUORECENT — **[INV. REFRIGERACION]**
+* `CARPE1129` — CARPETA TRASNPARENTE — **[INV. REFRIGERACION]**
+* `VARILL1130` — VARILLA PARA CARPE, TRANS — **[INV. REFRIGERACION]**
+
+---
+
+## 7. Dependencias Recomendadas para el Proyecto React
+
+* `react` / `react-dom` (Vite como bundler recomendado por velocidad).
+* `tailwindcss` (Estilos y reglas de impresión `print:`).
+* `lucide-react` (Iconografía limpia para botones, alertas y estados $\checkmark$ / $\times$).
+* `xlsx` (SheetJS para exportar reportes a Excel e importar respaldos).
+
+## 8. Próximos Pasos
+
+1. **Recepción de Códigos de Departamentos Solicitantes:** Integrar el listado de códigos de departamentos de la universidad (ej. *Dirección, Recursos Humanos, Sistemas, Mantenimiento, etc.*) para el autocompletado del módulo **Salida de Material**.
+2. **Generación del Código React:** Construir la aplicación completa con todos los módulos, los 480 artículos precargados y los reportes listos para imprimir y exportar a Excel.

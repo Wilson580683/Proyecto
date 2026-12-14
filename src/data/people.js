@@ -1,0 +1,31 @@
+// Nombres usados para el campo "Retira" en los datos de demostración.
+// Son solo datos de ejemplo; los movimientos reales los escribe el usuario.
+
+export const PEOPLE = [
+  'MARIA RODRIGUEZ',
+  'JOSE PEREZ',
+  'ANA GONZALEZ',
+  'CARLOS MENDOZA',
+  'LUIS HERNANDEZ',
+  'CARMEN DIAZ',
+  'PEDRO MARTINEZ',
+  'ROSA LOPEZ',
+  'JUAN GARCIA',
+  'YOLANDA RAMIREZ',
+  'RAFAEL TORRES',
+  'GLORIA SANCHEZ',
+  'MIGUEL RIVAS',
+  'BEATRIZ ORTEGA',
+  'FRANCISCO SILVA',
+  'ELENA CASTILLO',
+  'ALBERTO VARGAS',
+  'DANIELA ROMERO',
+  'RICARDO MEDINA',
+  'PATRICIA FLORES',
+  'ANDRES SUAREZ',
+  'GABRIELA PEÑA',
+  'HECTOR BLANCO',
+  'VERONICA ACOSTA',
+  'JESUS MOLINA',
+  'MARIANA GUERRERO',
+]

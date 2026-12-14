@@ -75,7 +75,7 @@ src/
 
 ## Personalización
 
-- **Departamentos:** editar `src/data/departamentos.js` (código → nombre). No
+- **Departamentos:** editar `src/data/departments.js` (código → nombre). No
   requiere cambios en componentes.
 - **Categorías:** editar `src/data/categories.js`.
 - **Logos del cintillo:** reemplazar `src/assets/banner-upt.svg` por el arte

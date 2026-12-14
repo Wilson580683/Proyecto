@@ -1,0 +1,68 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial,
+    sans-serif;
+
+  --color-terracotta: #b84a43;
+  --color-terracotta-dark: #9c3b35;
+  --color-morado: #705697;
+  --color-morado-dark: #5c457e;
+  --color-azul: #4a80c4;
+  --color-azul-dark: #3a6aa8;
+  --color-ink: #22303f;
+  --color-sand: #f6f4ef;
+  --color-line: #e3e0d8;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--color-sand);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* En impresión solo debe verse el documento del reporte. */
+@media print {
+  @page {
+    size: letter;
+    margin: 12mm 12mm 16mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .app-chrome {
+    display: none !important;
+  }
+
+  .report-sheet {
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+  }
+}
